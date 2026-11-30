@@ -82,35 +82,42 @@ class HistoryActivity : Activity() {
         Core.listeners.remove(listener)
     }
 
-    private fun open(it: Item) {
-        val u = Uri.parse(it.uri)
-        val apk = it.name.lowercase().endsWith(".apk")
-        // An APK needs the "install unknown apps" permission, otherwise the installer closes without asking.
-        if (apk && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Allow Random Push to install apps, then tap Open again", Toast.LENGTH_LONG).show()
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            } catch (e: Exception) {
-                Toast.makeText(this, "Not available on this device", Toast.LENGTH_SHORT).show()
+    private fun open(it: Item) = openItem(this, it)
+    private fun openUrl(url: String) = openLink(this, url)
+    private fun share(it: Item) = shareItem(this, it)
+
+    companion object {
+        /** Open a received file (APK: asks for the "install unknown apps" permission first). */
+        fun openItem(a: Activity, it: Item) {
+            val u = Uri.parse(it.uri)
+            val apk = it.name.lowercase().endsWith(".apk")
+            // An APK needs the "install unknown apps" permission, otherwise the installer closes without asking.
+            if (apk && !a.packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(a, "Allow Random Push to install apps, then tap Open again", Toast.LENGTH_LONG).show()
+                try {
+                    a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
+                } catch (e: Exception) {
+                    Toast.makeText(a, "Not available on this device", Toast.LENGTH_SHORT).show()
+                }
+                return
             }
-            return
+            val type = if (apk) "application/vnd.android.package-archive" else a.contentResolver.getType(u) ?: Core.mimeOf(it.name)
+            val i = Intent(Intent.ACTION_VIEW).setDataAndType(u, type)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try { a.startActivity(i) } catch (e: Exception) { Toast.makeText(a, "No app can open this file", Toast.LENGTH_SHORT).show() }
         }
-        val type = if (apk) "application/vnd.android.package-archive" else contentResolver.getType(u) ?: Core.mimeOf(it.name)
-        val i = Intent(Intent.ACTION_VIEW).setDataAndType(u, type)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No app can open this file", Toast.LENGTH_SHORT).show() }
-    }
 
-    private fun openUrl(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        catch (e: Exception) { Toast.makeText(this, "No app can open this link", Toast.LENGTH_SHORT).show() }
-    }
+        fun openLink(a: Activity, url: String) {
+            try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            catch (e: Exception) { Toast.makeText(a, "No app can open this link", Toast.LENGTH_SHORT).show() }
+        }
 
-    private fun share(it: Item) {
-        val u = Uri.parse(it.uri)
-        val i = Intent(Intent.ACTION_SEND).setType(contentResolver.getType(u) ?: "*/*").putExtra(Intent.EXTRA_STREAM, u)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(i, "Share"))
+        fun shareItem(a: Activity, it: Item) {
+            val u = Uri.parse(it.uri)
+            val i = Intent(Intent.ACTION_SEND).setType(a.contentResolver.getType(u) ?: "*/*").putExtra(Intent.EXTRA_STREAM, u)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            a.startActivity(Intent.createChooser(i, "Share"))
+        }
     }
 
     private fun render() {

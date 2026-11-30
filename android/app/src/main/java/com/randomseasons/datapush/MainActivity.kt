@@ -3,6 +3,7 @@ package com.randomseasons.datapush
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -41,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var keyCard: LinearLayout
     private lateinit var keyEdit: EditText
     private lateinit var battCard: LinearLayout
+    private lateinit var oemCard: LinearLayout
     private lateinit var stagedBox: LinearLayout
     private lateinit var textEdit: EditText
     private lateinit var devBox: LinearLayout
@@ -52,6 +54,8 @@ class MainActivity : Activity() {
     private lateinit var footer: TextView
     private lateinit var lastBox: LinearLayout
     private var lastSig = ""
+    private var lastInSig = ""
+    private lateinit var lastInBox: LinearLayout
 
     private val listener: () -> Unit = { refresh() }
     private val tick = object : Runnable {
@@ -229,6 +233,20 @@ class MainActivity : Activity() {
         }
         col.addView(battCard)
 
+        // Honor / Huawei (MagicOS / EMUI) kill background apps unless "App launch" is set to manual
+        oemCard = card().apply {
+            addView(tv("Honor / Huawei: keep Random Push alive", 15f, true))
+            addView(tv("This phone closes apps in the background even when locked in recents. In Settings > Apps > App launch, find Random Push and:\n" +
+                "1. turn OFF \"Manage automatically\"\n2. turn ON Auto-launch, Secondary launch and Run in background\n" +
+                "Also set Battery to Unrestricted (button above, if shown).", 13f))
+            addView(row(
+                button("Open App launch") { openOemLaunch() },
+                button("Done") { getPreferences(MODE_PRIVATE).edit().putBoolean("oemDone", true).apply(); refresh() }
+            ))
+            visibility = View.GONE
+        }
+        col.addView(oemCard)
+
         // what to push
         val drop = card()
         drop.addView(tv("What to push", 16f, true))
@@ -300,11 +318,32 @@ class MainActivity : Activity() {
         col.addView(pushBtn)
         lastBox = card().apply { visibility = View.GONE }
         col.addView(lastBox)
+        lastInBox = card().apply { visibility = View.GONE }
+        col.addView(lastInBox)
         footer = tv("", 12f).apply { alpha = 0.7f; setPadding(0, dp(12), 0, 0) }
         col.addView(footer)
 
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(col) })
         renderStaged()
+    }
+
+    private fun isHonorHuawei(): Boolean {
+        val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+        return "honor" in m || "huawei" in m
+    }
+
+    /** Honor/Huawei startup manager ("App launch"); falls back to this app's settings page. */
+    private fun openOemLaunch() {
+        val tries = listOf(
+            ComponentName("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
+        )
+        for (c in tries) {
+            try { startActivity(Intent().setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+        }
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))); toast("Open \"App launch\" from Settings > Apps") }
+        catch (e: Exception) { toast("Not available on this device") }
     }
 
     private fun appVersion(): String = try {
@@ -395,6 +434,7 @@ class MainActivity : Activity() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val restricted = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isBackgroundRestricted
         battCard.visibility = if (pm.isIgnoringBatteryOptimizations(packageName) && !restricted) View.GONE else View.VISIBLE
+        oemCard.visibility = if (isHonorHuawei() && !getPreferences(MODE_PRIVATE).getBoolean("oemDone", false)) View.VISIBLE else View.GONE
 
         // devices
         val peers = Core.sortedPeers()
@@ -465,6 +505,7 @@ class MainActivity : Activity() {
         }
 
         renderLast()
+        renderLastIn()
 
         val ips = Lan.localIps()
         footer.text = "This phone: ${Core.deviceName} · ${if (ips.isEmpty()) "no Wi-Fi" else ips.joinToString(", ") + " : " + Core.httpPort}\nRelay: ${Core.relayStatus}"
@@ -506,6 +547,47 @@ class MainActivity : Activity() {
                 lastBox.addView(row(weight1(label), button("Copy") { Core.copyToClipboard(h.text); toast("Copied") }))
             } else {
                 lastBox.addView(label.apply { setPadding(0, dp(4), 0, dp(4)) })
+            }
+        }
+    }
+
+    /** Latest received batch (text: Copy / Open link, files: Open / Share); the full list stays in History. */
+    private fun renderLastIn() {
+        val all = synchronized(Core.history) { Core.history.filter { it.dir == "in" } }
+        val first = all.firstOrNull()
+        val items = if (first == null) emptyList() else if (first.batch.isEmpty()) listOf(first) else all.filter { it.batch == first.batch }.reversed()
+        val sig = items.joinToString { it.id + it.ok + it.uri }
+        if (sig == lastInSig) return
+        lastInSig = sig
+        lastInBox.removeAllViews()
+        lastInBox.visibility = if (first == null) View.GONE else View.VISIBLE
+        if (first == null) return
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(first.time))
+        lastInBox.addView(row(
+            weight1(tv("Last received · from ${first.peer} · $time", 14f, true)),
+            button("All") { startActivity(Intent(this, HistoryActivity::class.java).putExtra("tab", "in")) }
+        ))
+        for (h in items) {
+            if (h.kind == "text") {
+                lastInBox.addView(tv(h.text, 13f).apply {
+                    setTextIsSelectable(true); maxLines = 6; setPadding(0, dp(4), 0, dp(2))
+                    android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
+                    linksClickable = true
+                    movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                })
+                val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                acts.addView(button("Copy") { Core.copyToClipboard(h.text); toast("Copied") })
+                Core.firstUrl(h.text)?.let { url -> acts.addView(button("Open link") { HistoryActivity.openLink(this, url) }) }
+                lastInBox.addView(acts)
+            } else {
+                val label = tv("📄 ${h.name} · ${fmtSize(h.size)}" + if (!h.ok) " · failed: ${h.error}" else "", 13f).apply {
+                    if (!h.ok) setTextColor(0xFFD64545.toInt())
+                }
+                if (h.ok && h.uri.isNotEmpty()) {
+                    lastInBox.addView(row(weight1(label),
+                        button("Open") { HistoryActivity.openItem(this, h) },
+                        button("Share") { HistoryActivity.shareItem(this, h) }))
+                } else lastInBox.addView(label.apply { setPadding(0, dp(4), 0, dp(4)) })
             }
         }
     }

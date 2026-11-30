@@ -1,6 +1,8 @@
 mod engine;
 #[cfg(windows)]
 mod hotkey;
+#[cfg(windows)]
+mod mt5;
 mod lan;
 mod popup;
 mod relay;
@@ -243,6 +245,8 @@ pub fn run() {
             relay::start(core.clone());
             #[cfg(windows)]
             hotkey::start(core.clone());
+            #[cfg(windows)]
+            mt5::start(core.clone());
 
             // auto-run at sign-in: switched on once, the user can turn it off in Settings
             if !core.settings.lock().unwrap().autostart_init {
