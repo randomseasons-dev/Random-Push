@@ -112,6 +112,22 @@ object Core {
         Lan.start()
         Relay.start()
         watchNetwork()
+        watchScreen()
+    }
+
+    /** Screen on/off: say hello on the LAN and via the relay before the phone dozes off / when it wakes. */
+    private fun watchScreen() {
+        try {
+            val f = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON)
+            }
+            app.registerReceiver(object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context, i: android.content.Intent) {
+                    Lan.announceNow = true; Relay.helloNow = true
+                    if (i.action == android.content.Intent.ACTION_SCREEN_ON) Relay.kick()
+                }
+            }, f)
+        } catch (_: Exception) {}
     }
 
     /** On every network change: tell the LAN peers our (new) address and reconnect the relay at once. */

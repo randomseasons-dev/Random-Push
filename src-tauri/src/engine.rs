@@ -20,6 +20,8 @@ pub const UDP_PORT: u16 = 47321;
 pub const TCP_PORT: u16 = 47322;
 pub const LAN_ONLINE_MS: u64 = 15_000;
 pub const RELAY_ONLINE_MS: u64 = 15 * 60_000;
+/// a phone seen within this time but not right now = asleep (screen off), reachable via relay
+pub const ASLEEP_MS: u64 = 3 * 24 * 3600_000;
 pub const PLATFORM: &str = "windows";
 const HISTORY_MAX: usize = 300;
 
@@ -393,6 +395,7 @@ impl Core {
     pub fn state_json(&self) -> Value {
         let s = self.settings.lock().unwrap().clone();
         let now = now_ms();
+        let relay_on = self.settings.lock().unwrap().relay_enabled;
         let mut peers: Vec<(u8, Value)> = self
             .peers
             .lock()
@@ -401,10 +404,14 @@ impl Core {
             .map(|p| {
                 let lan = now.saturating_sub(p.lan_seen) < LAN_ONLINE_MS;
                 let relay = now.saturating_sub(p.relay_seen) < RELAY_ONLINE_MS;
-                let rank = if lan { 0 } else if relay { 1 } else { 2 };
+                // a phone with its screen off stops announcing on the LAN; it still gets pushes
+                // through the relay (they wait there until it wakes), so it is "asleep", not offline
+                let asleep = !lan && !relay && relay_on && p.platform == "android"
+                    && now.saturating_sub(p.lan_seen.max(p.relay_seen)) < ASLEEP_MS;
+                let rank = if lan { 0 } else if relay { 1 } else if asleep { 2 } else { 3 };
                 (
                     rank,
-                    json!({"id": p.id, "name": p.name, "platform": p.platform, "lan": lan, "relay": relay,
+                    json!({"id": p.id, "name": p.name, "platform": p.platform, "lan": lan, "relay": relay, "asleep": asleep,
                            "lastSeen": p.lan_seen.max(p.relay_seen), "addr": p.addrs.first()}),
                 )
             })
@@ -710,6 +717,9 @@ impl Core {
         let count = items.len() as u32;
         let relay_on = self.settings.lock().unwrap().relay_enabled;
         let mut lan_alive = true;
+        // phone not announcing on the LAN (screen off / away): try only its first address,
+        // then go straight to the relay instead of waiting on dead addresses
+        let lan_tries = if relay_on && !self.peer_lan_online(&peer.id) { 1 } else { 3 };
         let (mut n_lan, mut n_relay) = (0, 0);
         let mut errors: Vec<String> = vec![];
         let mut base = 0u64;
@@ -722,7 +732,7 @@ impl Core {
                 self.set_label(format!("Sending {label} over the local network ({}/{count})", i + 1));
                 let addrs = self.peers.lock().unwrap().get(&peer.id).map(|p| p.addrs.clone()).unwrap_or_default();
                 let mut reached = false;
-                for a in addrs.iter().take(3) {
+                for a in addrs.iter().take(lan_tries) {
                     self.set_done(base);
                     match crate::lan::send_item(&self, a, it, &meta, base) {
                         Ok(()) => {

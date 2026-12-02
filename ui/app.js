@@ -69,7 +69,7 @@ function render() {
 function renderDevices() {
   const box = $('devices');
   if (!S.peers.some((p) => p.id === target)) {
-    const firstOnline = S.peers.find((p) => p.lan || p.relay);
+    const firstOnline = S.peers.find((p) => p.lan || p.relay || p.asleep);
     target = firstOnline ? firstOnline.id : (S.peers[0]?.id || '');
   }
   if (!S.peers.length) {
@@ -79,6 +79,7 @@ function renderDevices() {
     box.innerHTML = S.peers.map((p) => {
       const st = p.lan ? '<span class="dot lan"></span>online · same network'
         : p.relay ? '<span class="dot net"></span>online · via internet'
+        : p.asleep ? `<span class="dot sleep"></span>asleep (screen off) · pushes go via internet and arrive when it wakes`
         : `<span class="dot"></span>offline (last seen ${ago(p.lastSeen)}) · will try anyway`;
       const ic = p.platform === 'android' ? '📱' : '🖥️';
       return `<div class="dev ${p.id === target ? 'sel' : ''}" data-id="${esc(p.id)}">

@@ -19,8 +19,8 @@ android {
         applicationId = "com.randomseasons.datapush"
         minSdk = 29
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
     signingConfigs {
         create("release") {

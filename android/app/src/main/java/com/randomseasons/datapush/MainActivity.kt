@@ -168,6 +168,7 @@ class MainActivity : Activity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "History").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 2, 1, "Settings").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 3, 2, "Why was it stopped?").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return true
     }
 
@@ -175,6 +176,7 @@ class MainActivity : Activity() {
         when (item.itemId) {
             1 -> startActivity(Intent(this, HistoryActivity::class.java))
             2 -> showSettings()
+            3 -> showStopReasons()
         }
         return true
     }
@@ -590,6 +592,37 @@ class MainActivity : Activity() {
                 } else lastInBox.addView(label.apply { setPadding(0, dp(4), 0, dp(4)) })
             }
         }
+    }
+
+    /** Android's own record of why the app was ended the last times (Android 11+). */
+    private fun showStopReasons() {
+        val text = if (Build.VERSION.SDK_INT < 30) "Needs Android 11 or newer." else try {
+            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            val list = am.getHistoricalProcessExitReasons(packageName, 0, 15)
+            val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            if (list.isEmpty()) "No stops recorded yet." else list.joinToString("\n\n") { e ->
+                val why = when (e.reason) {
+                    android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Low memory (system needed RAM)"
+                    android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "Stopped by user / Force stop / phone cleaner"
+                    android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "Stopped by user"
+                    android.app.ApplicationExitInfo.REASON_SIGNALED -> "Killed by the system (signal ${e.status}) - usually the phone's battery manager"
+                    android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Too much background battery/CPU use"
+                    android.app.ApplicationExitInfo.REASON_OTHER -> "Killed by the system (other)"
+                    android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "A system part it depends on stopped"
+                    android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "A permission was changed"
+                    android.app.ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "App updated"
+                    android.app.ApplicationExitInfo.REASON_CRASH, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "Crashed (app bug)"
+                    android.app.ApplicationExitInfo.REASON_ANR -> "Not responding (app bug)"
+                    android.app.ApplicationExitInfo.REASON_FREEZER -> "Frozen by the system"
+                    android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "Exited by itself"
+                    else -> "Other (code ${e.reason})"
+                }
+                df.format(java.util.Date(e.timestamp)) + " - " + why + (e.description?.let { "\n   ($it)" } ?: "")
+            }
+        } catch (e: Exception) { "Not available: ${e.message}" }
+        AlertDialog.Builder(this).setTitle("Why was Random Push stopped?").setMessage(text)
+            .setPositiveButton("Copy") { _, _ -> Core.copyToClipboard(text); toast("Copied") }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun showSettings() {

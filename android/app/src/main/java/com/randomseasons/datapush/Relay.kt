@@ -31,16 +31,20 @@ object Relay {
         }
     }
 
+    /** Send a presence "hello" right away (screen on/off), so the PC knows we're still reachable. */
+    @Volatile var helloNow = false
+
     fun start() {
         thread(name = "dp-relay") { subscribeLoop() }
-        // presence: "hello" on start, on key change and every 10 minutes
+        // presence: "hello" on start, on key change, on screen on/off and every 2 minutes
         thread(name = "dp-hello") {
             var last = 0L
             var lastGen = -1L
             while (true) {
-                Thread.sleep(5000)
+                for (i in 0 until 25) { if (helloNow) break; Thread.sleep(200) }
                 val gen = Core.relayGen.get()
-                if (gen != lastGen || Core.now() - last >= 600_000) {
+                if (gen != lastGen || helloNow || Core.now() - last >= 120_000) {
+                    helloNow = false
                     val env = JSONObject().put("t", "dp1").put("k", "hello").put("id", Crypto.randomHex(8))
                         .put("from", Core.deviceId).put("name", Core.deviceName).put("plat", Core.PLATFORM)
                     if (publish(env, null) == null || !Core.relayEnabled) {

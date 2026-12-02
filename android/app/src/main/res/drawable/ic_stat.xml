@@ -1,4 +1,6 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M7,3 L2.5,9 H6 V21 H8 V9 H11.5 Z M17,21 L21.5,15 H18 V3 H16 V15 H12.5 Z"/>
+    <!-- paper plane (matches the app icon) -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M21.5,2.5 L2.5,10.5 L10.2,13.4 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M21.5,2.5 L11.2,14.2 L14.2,21.5 Z"/>
 </vector>
