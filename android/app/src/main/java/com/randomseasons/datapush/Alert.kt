@@ -40,9 +40,9 @@ object Alert {
         return ch.importance >= NotificationManager.IMPORTANCE_HIGH
     }
 
-    fun received(ctx: Context, title: String, body: String, textItemId: String?) {
-        Notif.incoming(ctx, title, body, textItemId)
-        fire(ctx, title, body)
+    fun received(ctx: Context, title: String, body: String, from: String, textItemId: String?) {
+        Notif.incoming(ctx, title, body, from, textItemId)
+        fire(ctx, title.ifEmpty { from }, body.ifEmpty { "from $from" })
     }
 
     fun pair(ctx: Context, name: String) {

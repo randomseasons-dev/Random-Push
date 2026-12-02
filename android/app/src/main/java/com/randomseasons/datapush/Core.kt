@@ -406,15 +406,27 @@ object Core {
         changed()
     }
 
+    /** Sender tag for notifications: at most 12 characters. */
+    fun shortName(n: String): String = n.trim().let { if (it.length > 12) it.take(11) + "…" else it }
+
     private fun notifyBatch(inc: Incoming) {
         val key = "${inc.fromId}:${inc.batch}"
         val items = synchronized(history) { history.filter { it.dir == "in" && it.batch == key } }
         if (items.isEmpty()) return
+        // short form: the text itself is the notification, the sender is only a small tag
+        val from = shortName(inc.fromName)
         if (items.size == 1 && items[0].kind == "text") {
-            Alert.received(app, "Text from ${inc.fromName}", preview(items[0].text, 300), items[0].id)
+            val t = items[0].text.trim()
+            val lines = t.lines()
+            val first = lines.firstOrNull { it.isNotBlank() }?.trim() ?: t
+            val rest = t.substringAfter(first, "").trim()
+            // one line: no title at all, just the text under "Random Push · <sender>"
+            if (rest.isEmpty()) Alert.received(app, "", preview(first, 300), from, items[0].id)
+            else Alert.received(app, preview(first, 100), preview(rest, 300), from, items[0].id)
+        } else if (items.size == 1) {
+            Alert.received(app, "📄 " + items[0].name, "", from, null)
         } else {
-            Alert.received(app, "${items.size} item(s) from ${inc.fromName}",
-                preview(items.reversed().joinToString(", ") { it.name }, 300), null)
+            Alert.received(app, "${items.size} files", preview(items.reversed().joinToString(", ") { it.name }, 300), from, null)
         }
     }
 

@@ -45,12 +45,13 @@ object Notif {
             .setOngoing(true)
             .build()
 
-    fun incoming(ctx: Context, title: String, body: String, textItemId: String?) {
+    fun incoming(ctx: Context, title: String, body: String, from: String, textItemId: String?) {
         val b = Notification.Builder(ctx, CH_INCOMING)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setSubText(from)
+        if (title.isNotEmpty()) b.setContentTitle(title)
+        if (body.isNotEmpty()) b.setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
+        b
             .setContentIntent(activity(ctx, HistoryActivity::class.java, 11))
             .setAutoCancel(true)
         if (textItemId != null) {

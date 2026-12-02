@@ -194,12 +194,9 @@ fn quick_push(core: &Arc<Core>) {
     drop(cb);
     match core.start_push(target, paths, text) {
         Ok(()) => {
-            let (popup, sound) = { let s = core.settings.lock().unwrap(); (s.popup, s.sound) };
-            if sound { crate::popup::ping(); }
-            if popup {
-                *core.popup_data.lock().unwrap() = serde_json::json!({"kind": "info", "title": "Quick push", "body": format!("Pushing the clipboard {what} to {name}…"), "text": null});
-                crate::popup::show(&core.app);
-            }
+            // no popup on success (not needed), just the short ping; failures still pop up
+            let _ = (what, name);
+            if core.settings.lock().unwrap().sound { crate::popup::ping(); }
         }
         Err(e) => fail(&e),
     }

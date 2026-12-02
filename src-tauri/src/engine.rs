@@ -612,11 +612,29 @@ impl Core {
         if items.is_empty() {
             return;
         }
-        if items.len() == 1 && items[0].kind == "text" {
-            self.alert("recv", &format!("Text from {}", inc.from_name), &preview(&items[0].text, 200), Some(&items[0].text));
+        // short form: sender = small tag (max 12 chars), the text / file name is the message
+        let from: String = {
+            let n = inc.from_name.trim();
+            if n.chars().count() > 12 { n.chars().take(11).collect::<String>() + "…" } else { n.to_string() }
+        };
+        let (body, text) = if items.len() == 1 && items[0].kind == "text" {
+            (preview(items[0].text.trim(), 200), Some(items[0].text.as_str()))
+        } else if items.len() == 1 {
+            (format!("📄 {}", items[0].name), None)
         } else {
             let names: Vec<String> = items.iter().rev().map(|i| i.name.clone()).collect();
-            self.alert("recv", &format!("{} item(s) from {}", items.len(), inc.from_name), &preview(&names.join(", "), 200), None);
+            (preview(&format!("{} files: {}", items.len(), names.join(", ")), 200), None)
+        };
+        let (popup, sound) = {
+            let s = self.settings.lock().unwrap();
+            (s.popup, s.sound)
+        };
+        *self.popup_data.lock().unwrap() = json!({"kind": "recv", "title": from, "body": body, "text": text, "tag": true});
+        if sound {
+            crate::popup::ping();
+        }
+        if popup {
+            crate::popup::show(&self.app);
         }
     }
 
