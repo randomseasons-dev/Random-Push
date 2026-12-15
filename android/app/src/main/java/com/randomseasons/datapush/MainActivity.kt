@@ -635,7 +635,7 @@ class MainActivity : Activity() {
         val copy = CheckBox(this).apply { text = "Copy received text to the clipboard automatically"; isChecked = Core.autoCopy }
         val wifi = CheckBox(this).apply { text = "Keep Wi-Fi awake while the screen is off (faster receiving)"; isChecked = Core.keepWifi }
         val sound = CheckBox(this).apply { text = "Play a ping sound when something arrives"; isChecked = Core.soundOn }
-        val popup = CheckBox(this).apply { text = "Show a popup when something arrives (TV, or when notifications are off)"; isChecked = Core.popupOn }
+        val popup = CheckBox(this).apply { text = "Show a popup when something arrives (app open, TV, or notifications off)"; isChecked = Core.popupOn }
         box.addView(tv("This device's name")); box.addView(name)
         box.addView(tv("Sync key (same key on every device)"))
         box.addView(row(weight1(key),

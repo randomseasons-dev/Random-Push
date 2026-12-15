@@ -13,6 +13,6 @@ class CopyReceiver : BroadcastReceiver() {
         val text = synchronized(Core.history) { Core.history.firstOrNull { it.id == id }?.text } ?: return
         Core.copyToClipboard(text)
         Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
-        Notif.clearIncoming(ctx)
+        intent.getStringExtra("key")?.let { Notif.clearIncoming(ctx, it) } ?: Notif.clearIncoming(ctx)
     }
 }

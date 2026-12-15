@@ -11,6 +11,7 @@ object Notif {
     private const val CH_SERVICE = "service"
     // silent channel: the ping is played by Alert so it can be switched off and also works on TV
     const val CH_INCOMING = "incoming2"
+    private const val CH_QUIET = "incoming_quiet"
     const val ID_SERVICE = 1
     private const val ID_INCOMING = 2
     private const val ID_PAIR = 3
@@ -30,6 +31,10 @@ object Notif {
                 setSound(null, null)
                 enableVibration(true)
             })
+        nm(ctx).createNotificationChannel(
+            NotificationChannel(CH_QUIET, "Received while the app is open", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "The app shows its own popup then, so this one stays silent"
+            })
     }
 
     private fun activity(ctx: Context, cls: Class<*>, req: Int) = PendingIntent.getActivity(
@@ -45,8 +50,8 @@ object Notif {
             .setOngoing(true)
             .build()
 
-    fun incoming(ctx: Context, title: String, body: String, from: String, textItemId: String?) {
-        val b = Notification.Builder(ctx, CH_INCOMING)
+    fun incoming(ctx: Context, key: String, title: String, body: String, from: String, textItemId: String?, quiet: Boolean) {
+        val b = Notification.Builder(ctx, if (quiet) CH_QUIET else CH_INCOMING)
             .setSmallIcon(R.drawable.ic_stat)
             .setSubText(from)
         if (title.isNotEmpty()) b.setContentTitle(title)
@@ -55,8 +60,9 @@ object Notif {
             .setContentIntent(activity(ctx, HistoryActivity::class.java, 11))
             .setAutoCancel(true)
         if (textItemId != null) {
-            val pi = PendingIntent.getBroadcast(ctx, 12,
-                Intent(ctx, CopyReceiver::class.java).putExtra("id", textItemId),
+            // own request code per item, else every Copy button would copy the newest text
+            val pi = PendingIntent.getBroadcast(ctx, textItemId.hashCode(),
+                Intent(ctx, CopyReceiver::class.java).putExtra("id", textItemId).putExtra("key", key),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(Notification.Action.Builder(null, "Copy", pi).build())
             val text = synchronized(Core.history) { Core.history.firstOrNull { it.id == textItemId }?.text } ?: ""
@@ -67,7 +73,7 @@ object Notif {
                 b.addAction(Notification.Action.Builder(null, "Open link", open).build())
             }
         }
-        try { nm(ctx).notify(ID_INCOMING, b.build()) } catch (_: SecurityException) {}
+        try { nm(ctx).notify(key, ID_INCOMING, b.build()) } catch (_: SecurityException) {}
     }
 
     fun pair(ctx: Context, name: String) {
@@ -81,6 +87,10 @@ object Notif {
         try { nm(ctx).notify(ID_PAIR, n) } catch (_: SecurityException) {}
     }
 
-    fun clearIncoming(ctx: Context) = nm(ctx).cancel(ID_INCOMING)
+    fun clearIncoming(ctx: Context, key: String) = nm(ctx).cancel(key, ID_INCOMING)
+    fun clearIncoming(ctx: Context) {
+        nm(ctx).cancel(ID_INCOMING) // posted by versions before 1.8
+        try { for (n in nm(ctx).activeNotifications) if (n.id == ID_INCOMING) nm(ctx).cancel(n.tag, n.id) } catch (_: Exception) {}
+    }
     fun clearPair(ctx: Context) = nm(ctx).cancel(ID_PAIR)
 }

@@ -40,9 +40,18 @@ object Alert {
         return ch.importance >= NotificationManager.IMPORTANCE_HIGH
     }
 
-    fun received(ctx: Context, title: String, body: String, from: String, textItemId: String?) {
-        Notif.incoming(ctx, title, body, from, textItemId)
-        fire(ctx, title.ifEmpty { from }, body.ifEmpty { "from $from" })
+    /** [key] = one pushed batch, so several waiting pushes don't replace each other. */
+    fun received(ctx: Context, key: String, title: String, body: String, from: String, textItemId: String?) {
+        // on the main thread: when the app is just being opened this runs after its screen is up
+        main.post {
+            val screen = if (Core.popupOn) Banner.frontActivity() else null
+            // app on screen: own popup there, the notification only goes quietly into the list
+            Notif.incoming(ctx, key, title, body, from, textItemId, quiet = screen != null)
+            if (screen != null) {
+                if (Core.soundOn) ping(ctx)
+                Banner.show(screen, title, body, from, textItemId)
+            } else fire(ctx, title.ifEmpty { from }, body.ifEmpty { "from $from" })
+        }
     }
 
     fun pair(ctx: Context, name: String) {

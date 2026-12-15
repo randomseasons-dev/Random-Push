@@ -108,6 +108,8 @@ object Core {
         }
         app = ctx.applicationContext
         load()
+        Notif.channels(app)
+        Banner.watch(app)
         applyWifiLock()
         Lan.start()
         Relay.start()
@@ -421,12 +423,12 @@ object Core {
             val first = lines.firstOrNull { it.isNotBlank() }?.trim() ?: t
             val rest = t.substringAfter(first, "").trim()
             // one line: no title at all, just the text under "Random Push · <sender>"
-            if (rest.isEmpty()) Alert.received(app, "", preview(first, 300), from, items[0].id)
-            else Alert.received(app, preview(first, 100), preview(rest, 300), from, items[0].id)
+            if (rest.isEmpty()) Alert.received(app, key, "", preview(first, 300), from, items[0].id)
+            else Alert.received(app, key, preview(first, 100), preview(rest, 300), from, items[0].id)
         } else if (items.size == 1) {
-            Alert.received(app, "📄 " + items[0].name, "", from, null)
+            Alert.received(app, key, "📄 " + items[0].name, "", from, null)
         } else {
-            Alert.received(app, "${items.size} files", preview(items.reversed().joinToString(", ") { it.name }, 300), from, null)
+            Alert.received(app, key, "${items.size} files", preview(items.reversed().joinToString(", ") { it.name }, 300), from, null)
         }
     }
 

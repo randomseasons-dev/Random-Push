@@ -19,19 +19,25 @@
     .body.main { color: var(--text); font-size: 14px; }
     .x { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 4px; }
     .body { color: var(--muted); flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+    [hidden] { display: none !important; }
     .acts { display: flex; gap: 6px; justify-content: flex-end; }
     button.b { border: 1px solid var(--accent); background: transparent; color: var(--text); border-radius: 6px; padding: 3px 12px; cursor: pointer; font: inherit; }
     button.b.primary { background: var(--accent); color: #fff; }
   </style>
 </head>
 <body>
-  <div class="top"><span class="logo">⇅</span><span class="title" id="title">Random Push</span><button class="x" id="x" title="Dismiss">✕</button></div>
+  <div class="top"><span class="logo">⇅</span><span class="title" id="title">Random Push</span><button class="x" id="x" title="Dismiss" hidden>✕</button></div>
   <div class="body" id="body"></div>
-  <div class="acts"><button class="b" id="copy" hidden>Copy</button><button class="b primary" id="open">Open</button></div>
+  <div class="acts" id="acts" hidden><button class="b" id="copy" hidden>Copy</button><button class="b primary" id="open">Open</button></div>
   <script>
     const invoke = window.__TAURI__.core.invoke;
     let timer, data = {};
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => invoke('popup_close'), 9000); };
+    // "info" = MT5 alerts and pushes sent from this PC: no buttons, gone after 3 s (a click
+    // closes, the mouse over it keeps it open). Received items and pairing requests keep
+    // their buttons and stay 9 s.
+    const isInfo = () => data.kind === 'info';
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => invoke('popup_close'), isInfo() ? 3000 : 9000); };
+    document.body.addEventListener('click', () => { if (isInfo()) invoke('popup_close'); });
     document.body.addEventListener('mouseenter', () => clearTimeout(timer));
     document.body.addEventListener('mouseleave', arm);
     document.getElementById('x').onclick = () => invoke('popup_close');
@@ -47,6 +53,8 @@
       // received push: sender as a small tag, the pushed text itself is the main line
       document.getElementById('title').classList.toggle('tag', !!data.tag);
       document.getElementById('body').classList.toggle('main', !!data.tag);
+      document.getElementById('acts').hidden = isInfo();
+      document.getElementById('x').hidden = isInfo();
       document.getElementById('copy').hidden = !data.text;
       document.getElementById('open').textContent = data.kind === 'pair' ? 'Review' : 'Open';
       arm();

@@ -27,10 +27,15 @@ pub fn close(app: &AppHandle) {
 pub fn show(app: &AppHandle) {
     close(app);
     const W: f64 = 380.0;
-    const H: f64 = 140.0;
+    // "info" popups (MT5 alerts, pushes sent from this PC) have no button row, so they are lower
+    let info = app
+        .try_state::<std::sync::Arc<crate::engine::Core>>()
+        .map(|c| c.popup_data.lock().unwrap()["kind"] == "info")
+        .unwrap_or(false);
+    let h: f64 = if info { 110.0 } else { 140.0 };
     let mut b = WebviewWindowBuilder::new(app, "popup", WebviewUrl::App("popup.html".into()))
         .title("Random Push")
-        .inner_size(W, H)
+        .inner_size(W, h)
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
@@ -41,7 +46,7 @@ pub fn show(app: &AppHandle) {
         let sf = m.scale_factor();
         let wa = m.work_area();
         let x = (wa.position.x as f64 + wa.size.width as f64) / sf - W - 16.0;
-        let y = (wa.position.y as f64 + wa.size.height as f64) / sf - H - 16.0;
+        let y = (wa.position.y as f64 + wa.size.height as f64) / sf - h - 16.0;
         b = b.position(x, y);
     }
     let _ = b.build();
