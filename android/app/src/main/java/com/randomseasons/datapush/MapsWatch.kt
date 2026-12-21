@@ -24,13 +24,19 @@ class MapsWatch : NotificationListenerService() {
     private val plan = TurnPlan()
     private var navKey = ""
     private var iconHash = 0
+    private var tripSaved = 0L
     private var iconWord = ""
-    private val ended = Runnable { navKey = ""; plan.reset(); Notif.clearMaps(this) }
+    private val ended = Runnable { navKey = ""; tripSaved = 0; plan.reset(); setTrip(this, 0); Notif.clearMaps(this) }
 
     override fun onListenerConnected() {
         if (!isOn(this)) { try { requestUnbind() } catch (_: Exception) {}; return }
         connected = true
-        try { activeNotifications?.forEach { onNotificationPosted(it) } } catch (_: Exception) {}
+        // restarted during a trip: its first message was already left out
+        if (System.currentTimeMillis() - prefs(this).getLong("trip", 0) < 3_600_000) plan.resume()
+        try {
+            activeNotifications?.forEach { onNotificationPosted(it) }
+            if (navKey.isEmpty()) { plan.reset(); setTrip(this, 0) }
+        } catch (_: Exception) {}
     }
 
     override fun onListenerDisconnected() { connected = false }
@@ -83,14 +89,19 @@ class MapsWatch : NotificationListenerService() {
         // street: the title without the distance (some versions put it there) or the text
         val rest = title.replace(dist, "").trim(' ', '-', '–', '·', ':', ',')
         val street = text.ifEmpty { rest }
-        val said = listOf(rest, text, big).firstOrNull { TurnPlan.saysWay(it) }
-        val message: String
+        // going straight is only worth a message when Maps says it is at an intersection
+        val junction = listOf(rest, text, big).firstOrNull { TurnPlan.straightAtJunction(it) }
+        val said = junction ?: listOf(rest, text, big).firstOrNull { TurnPlan.saysWay(it) }
+        val straight = said == null && (iconWord == TurnArrow.STRAIGHT || iconWord.isEmpty() && TurnPlan.saysStraight("$rest $text"))
         val left = sequenceOf(sub, s(Notification.EXTRA_INFO_TEXT), s(Notification.EXTRA_SUMMARY_TEXT))
             .map { TurnPlan.distance(it) }.firstOrNull { it.isNotEmpty() } ?: ""
         val way = said ?: iconWord.ifEmpty { "turn, check phone" }
-        message = TurnPlan.message(dist, way, if (said != null && said.contains(street)) "" else street, left)
+        val message = TurnPlan.message(dist, way, if (said != null && said.contains(street)) "" else street, left)
 
+        val now = System.currentTimeMillis()
+        if (now - tripSaved > 60_000) { tripSaved = now; setTrip(this, now) }
         if (!plan.due("$way|$street", m, SystemClock.elapsedRealtime())) return
+        if (straight || TurnPlan.hasCompass("$title $text $message")) return
         if (said == null && iconWord.isEmpty() && arrow != null) keepUnknown(arrow, hash)
         send(this, message)
     }
@@ -133,6 +144,7 @@ class MapsWatch : NotificationListenerService() {
         fun isOn(ctx: Context) = prefs(ctx).getBoolean("on", false)
         fun isPlain(ctx: Context) = prefs(ctx).getBoolean("plain", false)
         fun setPlain(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("plain", v).apply()
+        private fun setTrip(ctx: Context, t: Long) = prefs(ctx).edit().putLong("trip", t).apply()
         fun unknownDir(ctx: Context) = File(ctx.filesDir, "maps-arrows")
 
         private fun me(ctx: Context) = ComponentName(ctx, MapsWatch::class.java)

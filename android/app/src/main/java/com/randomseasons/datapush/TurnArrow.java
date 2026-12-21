@@ -9,6 +9,7 @@ import java.util.List;
  * Plain Java without Android classes, so it can be tested on a PC.
  */
 final class TurnArrow {
+    static final String STRAIGHT = "go STRAIGHT";
     static final String ROUNDABOUT = "ROUNDABOUT, check phone";
     private static final int N = 40;
     private static final double MAX_SCORE = 2.0, MARGIN = 1.35, MAX_FAR = 7;
@@ -224,7 +225,7 @@ final class TurnArrow {
     private static String word(String kind, int side) {
         String s = side > 0 ? "RIGHT" : "LEFT";
         switch (kind) {
-            case "straight": return "go STRAIGHT";
+            case "straight": return STRAIGHT;
             case "uturn": return "make a U-TURN";
             default: return kind + " " + s;
         }

@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 /**
  * Decides when a turn is worth a buzz on the watch: once when it becomes the next turn, again after
  * every 2 km while it is still 2 km or more away, and a last time at 150 m. A turn that starts
- * within 200 m is announced once. Plain Java, so it can be tested on a PC.
+ * within 200 m is announced once. The very first message of a trip is left out. Plain Java, so it can be tested on a PC.
  */
 final class TurnPlan {
     static final int STEP = 2000, LAST = 150, NEAR = 200;
@@ -17,7 +17,13 @@ final class TurnPlan {
         "\\b(turn|keep|bear|slight|sharp|merge|exit)\\b.{0,24}\\b(left|right)\\b|u-turn|roundabout|(?<!\\p{L})(rẽ|quẹo|chếch|ngoặt)\\s.{0,16}(trái|phải)|quay đầu|vòng xuyến|bùng binh", FLAGS);
 
     private static final class Turn { String key; int said, last; boolean done; long seen; }
+    // whole English words only: Vietnamese street names (Nam, Đông...) must stay
+    private static final Pattern COMPASS = Pattern.compile("\\b(north|south|east|west)(east|west)?(bound|wards?)?\\b", FLAGS);
+    private static final Pattern STRAIGHT = Pattern.compile("\\bstraight\\b|đi thẳng", FLAGS);
+    private static final Pattern JUNCTION = Pattern.compile(
+        "\\b(intersection|junction|crossroads?|traffic lights?|lights)\\b|ngã (ba|tư|năm|sáu|bảy)|giao lộ|đèn (giao thông|đỏ|xanh|tín hiệu)", FLAGS);
     private Turn cur, prev;
+    private boolean started;
 
     /** True when a message is due. [key] identifies the turn (street + direction). */
     boolean due(String key, int m, long now) {
@@ -30,7 +36,9 @@ final class TurnPlan {
             prev = cur;
             cur = new Turn();
             cur.key = key; cur.said = m; cur.last = m; cur.seen = now; cur.done = m <= NEAR;
-            return true;
+            boolean first = !started;
+            started = true;
+            return !first;
         }
         cur.last = m; cur.seen = now;
         if (cur.done) return false;
@@ -39,7 +47,14 @@ final class TurnPlan {
         return false;
     }
 
-    void reset() { cur = null; prev = null; }
+    void reset() { cur = null; prev = null; started = false; }
+
+    /** The trip was already running (the app was restarted on the way): nothing to leave out. */
+    void resume() { started = true; }
+
+    static boolean hasCompass(String s) { return COMPASS.matcher(s).find(); }
+    static boolean saysStraight(String s) { return STRAIGHT.matcher(s).find(); }
+    static boolean straightAtJunction(String s) { return saysStraight(s) && JUNCTION.matcher(s).find(); }
 
     /** First distance in the text as written ("180 m"), or "". */
     static String distance(String s) {

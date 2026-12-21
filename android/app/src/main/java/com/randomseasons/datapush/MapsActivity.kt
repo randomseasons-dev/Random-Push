@@ -46,7 +46,7 @@ class MapsActivity : Activity() {
         Notif.channels(this)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(24)) }
         col.addView(tv("Shows Google Maps directions on your watch as text, for example:\n\n180 m: turn RIGHT, Đ. Đặng Thuỳ Trâm, 5.3 km left\n\n" +
-            "One message per turn, again every 2 km, and a last one at 150 m."))
+            "One message per turn, again every 2 km, and a last one at 150 m. The first one of a trip is left out. No message means keep going straight."))
         col.addView(Switch(this).apply {
             text = "Maps to watch"; textSize = 17f; isChecked = MapsWatch.isOn(context); setPadding(0, dp(10), 0, dp(10))
             setOnCheckedChangeListener { _, v -> MapsWatch.setOn(context, v); refresh() }
