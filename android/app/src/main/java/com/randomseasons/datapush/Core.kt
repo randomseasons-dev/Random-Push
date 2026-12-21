@@ -55,6 +55,8 @@ class Foreign(val id: String, val name: String, val addr: String, val seen: Long
 class Progress(
     val active: Boolean = false, val label: String = "", val done: Long = 0, val total: Long = 0,
     val result: String = "", val ok: Boolean = false,
+    /** sent from the box on the main screen: only then the box is emptied afterwards */
+    val fromBox: Boolean = false
 )
 
 class Incoming(val fromId: String, val fromName: String, val batch: String, val idx: Int, val count: Int, val via: String)
@@ -447,23 +449,23 @@ object Core {
 
     fun setDone(done: Long) {
         val p = progress
-        progress = Progress(p.active, p.label, done, p.total, p.result, p.ok)
+        progress = Progress(p.active, p.label, done, p.total, p.result, p.ok, p.fromBox)
         changedThrottled()
     }
 
     private fun setLabel(l: String) {
         val p = progress
-        progress = Progress(p.active, l, p.done, p.total, p.result, p.ok)
+        progress = Progress(p.active, l, p.done, p.total, p.result, p.ok, p.fromBox)
         changed()
     }
 
     /** Start pushing; returns an error message or null. */
-    fun startPush(targetId: String, uris: List<Uri>, text: String): String? {
+    fun startPush(targetId: String, uris: List<Uri>, text: String, fromBox: Boolean = false): String? {
         if (progress.active) return "A push is already running"
         if (keys().token.isEmpty()) return "Set the sync key first (Settings)"
         val peer = synchronized(peers) { peers[targetId] } ?: return "Choose a device to send to"
         if (uris.isEmpty() && text.isBlank()) return "Add files or type text first"
-        progress = Progress(true, "Preparing…")
+        progress = Progress(true, "Preparing…", fromBox = fromBox)
         changed()
         thread {
             val items = ArrayList<OutItem>()
@@ -505,7 +507,7 @@ object Core {
 
     private fun runPush(peer: Peer, items: List<OutItem>) {
         val total = items.sumOf { it.size }
-        progress = Progress(true, "Pushing to ${peer.name}…", 0, total)
+        progress = Progress(true, "Pushing to ${peer.name}…", 0, total, fromBox = progress.fromBox)
         changed()
         val batch = Crypto.randomHex(6)
         var lanAlive = true
@@ -563,7 +565,7 @@ object Core {
         if (nRelay > 0) parts.add("$nRelay via internet relay")
         var result = if (parts.isEmpty()) "Push to ${peer.name} failed" else "Pushed to ${peer.name}: ${parts.joinToString(", ")}"
         if (errors.isNotEmpty()) result += " — ${errors.size} failed: ${errors.joinToString("; ")}"
-        progress = Progress(false, "", base, base, result, errors.isEmpty())
+        progress = Progress(false, "", base, base, result, errors.isEmpty(), progress.fromBox)
         changed()
     }
 

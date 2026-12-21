@@ -116,6 +116,7 @@ $('foreign').addEventListener('click', async (e) => {
 function renderProgress() {
   const p = S.progress;
   $('btnPush').disabled = p.active;
+  $('btnClip').disabled = p.active;
   $('progWrap').classList.toggle('hidden', !p.active);
   if (p.active) {
     $('progBar').style.width = (p.total ? Math.min(100, (100 * p.done) / p.total) : 0) + '%';
@@ -126,7 +127,7 @@ function renderProgress() {
     $('progLabel').textContent = p.result;
     if (p.result !== lastResult) {
       lastResult = p.result;
-      if (p.ok) { staged = []; $('text').value = ''; renderStaged(); }
+      if (p.ok && p.fromBox) { staged = []; $('text').value = ''; renderStaged(); }
     }
   }
 }
@@ -251,6 +252,14 @@ $('btnPush').onclick = async () => {
   try {
     await invoke('push', { target, paths: staged.map((s) => s.path), text });
   } catch (err) { toast(String(err)); }
+};
+// the box is left alone: only the clipboard is sent
+$('btnClip').onclick = async () => {
+  if (!target) return toast('Choose a device to send to');
+  $('btnClip').disabled = true;
+  try { await invoke('push_clipboard', { target }); }
+  catch (err) { toast(String(err)); }
+  finally { refresh(); }
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.ctrlKey) $('btnPush').click();

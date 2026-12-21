@@ -51,13 +51,12 @@ class MainActivity : Activity() {
     private lateinit var progBar: ProgressBar
     private lateinit var progLabel: TextView
     private lateinit var pushBtn: Button
+    private lateinit var clipBtn: Button
     private lateinit var footer: TextView
-    private lateinit var lastBox: LinearLayout
-    private var lastSig = ""
-    private var lastInSig = ""
+    private lateinit var recentBox: LinearLayout
+    private var recentSig = ""
     private var askedNotif = false
     private lateinit var notifCard: LinearLayout
-    private lateinit var lastInBox: LinearLayout
 
     private val listener: () -> Unit = { refresh() }
     private val tick = object : Runnable {
@@ -337,13 +336,16 @@ class MainActivity : Activity() {
         pushBtn = button("PUSH") { push() }.apply {
             textSize = 18f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
             background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(0xFF2F6FED.toInt()) }
-            layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f)
         }
-        col.addView(pushBtn)
-        lastBox = card().apply { visibility = View.GONE }
-        col.addView(lastBox)
-        lastInBox = card().apply { visibility = View.GONE }
-        col.addView(lastInBox)
+        clipBtn = button("📋 Push clipboard") { pushClipboard() }.apply {
+            textSize = 15f; setTextColor(0xFF2F6FED.toInt()); setTypeface(typeface, Typeface.BOLD)
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setStroke(dp(2), 0xFF2F6FED.toInt()) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) }
+        }
+        col.addView(row(pushBtn, clipBtn).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } })
+        recentBox = card().apply { visibility = View.GONE }
+        col.addView(recentBox)
         footer = tv("", 12f).apply { alpha = 0.7f; setPadding(0, dp(12), 0, 0) }
         col.addView(footer)
 
@@ -385,8 +387,35 @@ class MainActivity : Activity() {
         attachPictures(uris)
     }
 
-    /** Converts pictures to JPG files in the app cache and stages them. */
-    private fun attachPictures(uris: List<Uri>) {
+    private fun attachPictures(uris: List<Uri>) = toJpg(uris) { out ->
+        if (out.isEmpty()) toast("Could not read the picture")
+        else { addUris(out); toast(if (out.size > 1) "${out.size} pictures attached" else "Picture attached as JPG") }
+    }
+
+    /** "Push clipboard": sends the copied text or picture right away; the box is left alone. */
+    private fun pushClipboard() {
+        if (target.isEmpty()) return toast("Choose a device to send to")
+        val to = target
+        val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+        val parts = if (clip == null) emptyList() else (0 until clip.itemCount).map { clip.getItemAt(it) }
+        val uris = parts.mapNotNull { it.uri }.filter { it.scheme == "content" || it.scheme == "file" }
+        if (uris.isEmpty()) {
+            val text = parts.mapNotNull { (it.text ?: it.uri)?.toString() }.joinToString("\n")
+            if (text.isBlank()) return toast("The clipboard is empty (no text or picture)")
+            Core.startPush(to, emptyList(), text)?.let { toast(it) }
+            return
+        }
+        val (pics, files) = uris.partition { (contentResolver.getType(it) ?: Core.mimeOf(it.lastPathSegment ?: "")).startsWith("image/") }
+        clipBtn.isEnabled = false // until the picture is converted
+        toJpg(pics) { out ->
+            clipBtn.isEnabled = !Core.progress.active
+            if (out.size < pics.size) toast("Could not read the copied picture")
+            if (out.size + files.size > 0) Core.startPush(to, out + files, "")?.let { toast(it) }
+        }
+    }
+
+    /** Converts pictures to JPG files in the app cache, then calls [done] on the main thread. */
+    private fun toJpg(uris: List<Uri>, done: (List<Uri>) -> Unit) {
         thread {
             val out = ArrayList<Uri>()
             val dir = java.io.File(cacheDir, "pasted").apply { mkdirs() }
@@ -407,10 +436,7 @@ class MainActivity : Activity() {
                 } catch (e: Throwable) {
                 }
             }
-            runOnUiThread {
-                if (out.isEmpty()) toast("Could not read the picture")
-                else { addUris(out); toast(if (out.size > 1) "${out.size} pictures attached" else "Picture attached as JPG") }
-            }
+            runOnUiThread { done(out) }
         }
     }
 
@@ -435,7 +461,7 @@ class MainActivity : Activity() {
         if (staged.isEmpty() && text.isBlank()) return toast("Add files or type text first")
         if (target.isEmpty()) return toast("Choose a device to send to")
         lastResult = ""
-        Core.startPush(target, staged.toList(), text)?.let { toast(it) }
+        Core.startPush(target, staged.toList(), text, fromBox = true)?.let { toast(it) }
     }
 
     private fun addIp() {
@@ -516,6 +542,8 @@ class MainActivity : Activity() {
         val p = Core.progress
         pushBtn.isEnabled = !p.active
         pushBtn.alpha = if (p.active) 0.5f else 1f
+        clipBtn.isEnabled = !p.active
+        clipBtn.alpha = pushBtn.alpha
         progBar.visibility = if (p.active) View.VISIBLE else View.GONE
         if (p.active) {
             progBar.progress = if (p.total > 0) (1000 * p.done / p.total).toInt() else 0
@@ -526,12 +554,11 @@ class MainActivity : Activity() {
             progLabel.text = p.result
             if (p.result != lastResult) {
                 lastResult = p.result
-                if (p.ok) { staged.clear(); textEdit.setText(""); renderStaged() }
+                if (p.ok && p.fromBox) { staged.clear(); textEdit.setText(""); renderStaged() }
             }
         }
 
-        renderLast()
-        renderLastIn()
+        renderRecent()
 
         val ips = Lan.localIps()
         footer.text = "This phone: ${Core.deviceName} · ${if (ips.isEmpty()) "no Wi-Fi" else ips.joinToString(", ") + " : " + Core.httpPort}\nRelay: ${Core.relayStatus}"
@@ -546,75 +573,44 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Latest sent batch, refreshed after every push; the full list stays in History. */
-    private fun renderLast() {
-        val all = synchronized(Core.history) { Core.history.filter { it.dir == "out" } }
-        val first = all.firstOrNull()
-        val items = if (first == null) emptyList() else all.filter { it.batch == first.batch }.reversed()
-        val sig = items.joinToString { it.id + it.ok }
-        if (sig == lastSig) return
-        lastSig = sig
-        lastBox.removeAllViews()
-        lastBox.visibility = if (first == null) View.GONE else View.VISIBLE
-        if (first == null) return
-        val okN = items.count { it.ok }
-        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(first.time))
-        lastBox.addView(row(
-            weight1(tv("Last push · to ${first.peer} · $time · $okN/${items.size} delivered", 14f, true)),
-            button("All") { startActivity(Intent(this, HistoryActivity::class.java).putExtra("tab", "out")) }
+    /** The 5 newest items, sent and received together; the full list stays in History. */
+    private fun renderRecent() {
+        val items = synchronized(Core.history) { Core.history.take(5) }
+        val today = android.text.format.DateUtils.formatDateTime(this, System.currentTimeMillis(), android.text.format.DateUtils.FORMAT_NUMERIC_DATE)
+        val sig = today + items.joinToString { it.id + it.ok + it.uri }
+        if (sig == recentSig) return
+        recentSig = sig
+        recentBox.removeAllViews()
+        recentBox.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        if (items.isEmpty()) return
+        recentBox.addView(row(
+            weight1(tv("Recent", 16f, true)),
+            button("All") { startActivity(Intent(this, HistoryActivity::class.java).putExtra("tab", items[0].dir)) }
         ))
         for (h in items) {
-            val via = if (!h.ok) "failed: ${h.error}" else if (h.via == "LAN") "local network" else "internet relay"
-            val label = tv((if (h.ok) "✓ " else "✗ ") + (if (h.kind == "text") "📝 " else "📄 ") + h.name +
-                (if (h.kind == "file") " · ${fmtSize(h.size)}" else "") + " · $via", 13f).apply {
-                setTextColor(if (h.ok) 0xFF1F9D55.toInt() else 0xFFD64545.toInt())
+            val sent = h.dir == "out"
+            val isText = h.kind == "text"
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(tv((if (sent) "↑ " else "↓ ") + (if (isText) h.text.trim().take(300) else "📄 ${h.name}"), 14f).apply {
+                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            val flags = if (android.text.format.DateUtils.isToday(h.time)) android.text.format.DateUtils.FORMAT_SHOW_TIME
+                else android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_ALL
+            info.addView(tv((if (sent) "to " else "from ") + h.peer + " · " + android.text.format.DateUtils.formatDateTime(this, h.time, flags) +
+                (if (isText) "" else " · ${fmtSize(h.size)}") + (if (h.ok) "" else " · failed: ${h.error}"), 12f).apply {
+                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                if (h.ok) alpha = 0.7f else setTextColor(0xFFD64545.toInt())
+            })
+            val line = row(weight1(info)).apply { setPadding(0, dp(4), 0, dp(4)) }
+            fun act(label: String, run: () -> Unit) = line.addView(button(label, run).apply { minWidth = 0; minimumWidth = 0 })
+            if (isText) {
+                act("Copy") { Core.copyToClipboard(h.text); toast("Copied") }
+                Core.firstUrl(h.text)?.let { url -> act("Open link") { HistoryActivity.openLink(this, url) } }
+            } else if (!sent && h.ok && h.uri.isNotEmpty()) {
+                act("Open") { HistoryActivity.openItem(this, h) }
+                act("Share") { HistoryActivity.shareItem(this, h) }
             }
-            if (h.kind == "text") {
-                lastBox.addView(row(weight1(label), button("Copy") { Core.copyToClipboard(h.text); toast("Copied") }))
-            } else {
-                lastBox.addView(label.apply { setPadding(0, dp(4), 0, dp(4)) })
-            }
-        }
-    }
-
-    /** Latest received batch (text: Copy / Open link, files: Open / Share); the full list stays in History. */
-    private fun renderLastIn() {
-        val all = synchronized(Core.history) { Core.history.filter { it.dir == "in" } }
-        val first = all.firstOrNull()
-        val items = if (first == null) emptyList() else if (first.batch.isEmpty()) listOf(first) else all.filter { it.batch == first.batch }.reversed()
-        val sig = items.joinToString { it.id + it.ok + it.uri }
-        if (sig == lastInSig) return
-        lastInSig = sig
-        lastInBox.removeAllViews()
-        lastInBox.visibility = if (first == null) View.GONE else View.VISIBLE
-        if (first == null) return
-        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(first.time))
-        lastInBox.addView(row(
-            weight1(tv("Last received · from ${first.peer} · $time", 14f, true)),
-            button("All") { startActivity(Intent(this, HistoryActivity::class.java).putExtra("tab", "in")) }
-        ))
-        for (h in items) {
-            if (h.kind == "text") {
-                lastInBox.addView(tv(h.text, 13f).apply {
-                    setTextIsSelectable(true); maxLines = 6; setPadding(0, dp(4), 0, dp(2))
-                    android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
-                    linksClickable = true
-                    movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                })
-                val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                acts.addView(button("Copy") { Core.copyToClipboard(h.text); toast("Copied") })
-                Core.firstUrl(h.text)?.let { url -> acts.addView(button("Open link") { HistoryActivity.openLink(this, url) }) }
-                lastInBox.addView(acts)
-            } else {
-                val label = tv("📄 ${h.name} · ${fmtSize(h.size)}" + if (!h.ok) " · failed: ${h.error}" else "", 13f).apply {
-                    if (!h.ok) setTextColor(0xFFD64545.toInt())
-                }
-                if (h.ok && h.uri.isNotEmpty()) {
-                    lastInBox.addView(row(weight1(label),
-                        button("Open") { HistoryActivity.openItem(this, h) },
-                        button("Share") { HistoryActivity.shareItem(this, h) }))
-                } else lastInBox.addView(label.apply { setPadding(0, dp(4), 0, dp(4)) })
-            }
+            recentBox.addView(line)
         }
     }
 

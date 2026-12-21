@@ -117,7 +117,16 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 
 #[tauri::command]
 fn push(core: CoreS, target: String, paths: Vec<String>, text: String) -> Result<(), String> {
-    core.start_push(target, paths, text)
+    core.start_push_from(target, paths, text, true)
+}
+
+/// "Push clipboard": sends the copied text, picture or files at once.
+#[tauri::command(async)]
+fn push_clipboard(core: CoreS, target: String) -> Result<(), String> {
+    #[cfg(windows)]
+    return hotkey::push_clipboard(&core, target);
+    #[cfg(not(windows))]
+    { let _ = (core, target); Err("Not available on this system".into()) }
 }
 
 #[tauri::command]
@@ -313,7 +322,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state, file_info, pick_files, pick_folder, push, mark_seen, open_item, reveal_item, open_folder,
             copy_text, delete_item, clear_history, save_settings, new_key, scan, add_ip, pair, answer_pair, forget_peer,
-            popup_data, popup_open, popup_close, save_paste, set_target, copy_item, thumb
+            popup_data, popup_open, popup_close, save_paste, set_target, copy_item, thumb, push_clipboard
         ])
         .run(tauri::generate_context!())
         .expect("error while running Random Push");

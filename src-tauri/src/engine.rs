@@ -201,6 +201,9 @@ pub struct Progress {
     pub total: u64,
     pub result: String,
     pub ok: bool,
+    /// sent from the box on the main screen: only then the box is emptied afterwards
+    #[serde(rename = "fromBox")]
+    pub from_box: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -703,7 +706,12 @@ impl Core {
         if changed { self.save_settings(); }
     }
 
+    /// Push from anywhere but the box (hotkey, clipboard button, MT5).
     pub fn start_push(self: &Arc<Self>, target: String, paths: Vec<String>, text: String) -> Result<(), String> {
+        self.start_push_from(target, paths, text, false)
+    }
+
+    pub fn start_push_from(self: &Arc<Self>, target: String, paths: Vec<String>, text: String, from_box: bool) -> Result<(), String> {
         if self.progress.lock().unwrap().active {
             return Err("A push is already running".into());
         }
@@ -723,7 +731,7 @@ impl Core {
             return Err("Nothing to push — drop files or type text".into());
         }
         let total = items.iter().map(|i| i.size).sum();
-        *self.progress.lock().unwrap() = Progress { active: true, label: format!("Pushing to {}…", peer.name), total, ..Default::default() };
+        *self.progress.lock().unwrap() = Progress { active: true, label: format!("Pushing to {}…", peer.name), total, from_box, ..Default::default() };
         self.changed();
         let core = self.clone();
         std::thread::spawn(move || core.run_push(peer, items));
@@ -835,7 +843,11 @@ impl Core {
         if !ok {
             result.push_str(&format!(" — {} failed: {}", errors.len(), errors.join("; ")));
         }
-        *self.progress.lock().unwrap() = Progress { active: false, label: String::new(), done: base, total: base, result, ok };
+        {
+            let mut p = self.progress.lock().unwrap();
+            let from_box = p.from_box;
+            *p = Progress { active: false, label: String::new(), done: base, total: base, result, ok, from_box };
+        }
         self.changed();
     }
 

@@ -169,37 +169,52 @@ fn quick_push(core: &Arc<Core>) {
     let Some(target) = core.quick_target() else {
         return fail("No device yet. Pair a device in Random Push first.");
     };
-    let name = core.peers.lock().unwrap().get(&target).map(|p| p.name.clone());
-    let Some(name) = name else {
+    let known = core.peers.lock().unwrap().get(&target).is_some();
+    if !known {
         return fail("The last device is no longer in your list. Push once from the app to pick a new one.");
-    };
-    let mut cb = match arboard::Clipboard::new() {
+    }
+    let (paths, text) = match read_clipboard(core, false) {
         Ok(c) => c,
-        Err(e) => return fail(&format!("Cannot open the clipboard ({e})")),
+        Err(e) => return fail(&e),
     };
-    let (paths, text, what) = if let Ok(t) = cb.get_text().map(|t| t.to_string()).and_then(|t| if t.trim().is_empty() { Err(arboard::Error::ContentNotAvailable) } else { Ok(t) }) {
-        (vec![], t, "text".to_string())
-    } else if let Ok(img) = cb.get_image() {
-        let jpg = match encode_jpeg(img.width as u32, img.height as u32, &img.bytes) {
-            Ok(b) => b,
-            Err(e) => return fail(&format!("Cannot convert the picture ({e})")),
-        };
-        match crate::save_pasted_file(&core.app, &jpg, &stamp()) {
-            Ok(p) => (vec![p], String::new(), "picture".to_string()),
-            Err(e) => return fail(&format!("Cannot save the picture ({e})")),
-        }
-    } else {
-        return fail("The clipboard is empty (no text or picture).");
-    };
-    drop(cb);
     match core.start_push(target, paths, text) {
         Ok(()) => {
             // no popup on success (not needed), just the short ping; failures still pop up
-            let _ = (what, name);
             if core.settings.lock().unwrap().sound { crate::popup::ping(); }
         }
         Err(e) => fail(&e),
     }
+}
+
+/// "Push clipboard" button: like the hotkey, but to the device picked on screen; copied files go too.
+pub fn push_clipboard(core: &Arc<Core>, target: String) -> Result<(), String> {
+    if core.progress.lock().unwrap().active {
+        return Err("A push is already running".into());
+    }
+    let (paths, text) = read_clipboard(core, true)?;
+    core.start_push(target, paths, text)
+}
+
+/// Clipboard -> (file paths, text). A picture is saved as a JPG first and returned as a path.
+fn read_clipboard(core: &Arc<Core>, with_files: bool) -> Result<(Vec<String>, String), String> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| format!("Cannot open the clipboard ({e})"))?;
+    if with_files {
+        let files: Vec<String> = cb.get().file_list().unwrap_or_default().iter()
+            .filter(|p| p.exists()).map(|p| p.to_string_lossy().to_string()).collect();
+        if !files.is_empty() {
+            return Ok((files, String::new()));
+        }
+    }
+    if let Ok(t) = cb.get_text() {
+        if !t.trim().is_empty() {
+            return Ok((vec![], t));
+        }
+    }
+    let img = cb.get_image().map_err(|_| "The clipboard is empty (no text or picture).".to_string())?;
+    drop(cb);
+    let jpg = encode_jpeg(img.width as u32, img.height as u32, &img.bytes).map_err(|e| format!("Cannot convert the picture ({e})"))?;
+    let path = crate::save_pasted_file(&core.app, &jpg, &stamp()).map_err(|e| format!("Cannot save the picture ({e})"))?;
+    Ok((vec![path], String::new()))
 }
 
 /// RGBA clipboard pixels -> JPG (on white, since JPG has no transparency).
