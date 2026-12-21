@@ -17,6 +17,11 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- Maps to watch: loads the turn arrow of the navigation notification -->
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
@@ -50,6 +55,21 @@
             android:name=".HistoryActivity"
             android:exported="false"
             android:label="History" />
+
+        <activity
+            android:name=".MapsActivity"
+            android:exported="false"
+            android:label="Maps to watch" />
+
+        <service
+            android:name=".MapsWatch"
+            android:exported="true"
+            android:label="Random Push - Maps to watch"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".PushService"

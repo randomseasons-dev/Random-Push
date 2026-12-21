@@ -4,6 +4,7 @@ mod hotkey;
 #[cfg(windows)]
 mod mt5;
 mod lan;
+mod pictures;
 mod popup;
 mod relay;
 
@@ -148,6 +149,22 @@ fn copy_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| e.to_string())
 }
 
+/// "Copy" on a file: the file itself goes on the clipboard (a picture also as an image).
+#[tauri::command(async)]
+fn copy_item(app: AppHandle, core: CoreS, id: String) -> Result<(), String> {
+    let p = item_path(&core, &id).ok_or("file not found")?;
+    pictures::copy_file(&app, std::path::Path::new(&p))
+}
+
+/// Small preview of a picture item as a data URL; nothing when it is no picture or is gone.
+#[tauri::command(async)]
+fn thumb(app: AppHandle, core: CoreS, id: String) -> Option<String> {
+    use base64::Engine as _;
+    let p = item_path(&core, &id)?;
+    let jpg = pictures::thumbnail(&app, &id, std::path::Path::new(&p))?;
+    Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
+}
+
 #[tauri::command]
 fn delete_item(core: CoreS, id: String) {
     core.history.lock().unwrap().retain(|i| i.id != id);
@@ -243,6 +260,7 @@ pub fn run() {
             app.manage(core.clone());
             lan::start(core.clone());
             relay::start(core.clone());
+            pictures::prune(core.clone());
             #[cfg(windows)]
             hotkey::start(core.clone());
             #[cfg(windows)]
@@ -295,7 +313,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state, file_info, pick_files, pick_folder, push, mark_seen, open_item, reveal_item, open_folder,
             copy_text, delete_item, clear_history, save_settings, new_key, scan, add_ip, pair, answer_pair, forget_peer,
-            popup_data, popup_open, popup_close, save_paste, set_target
+            popup_data, popup_open, popup_close, save_paste, set_target, copy_item, thumb
         ])
         .run(tauri::generate_context!())
         .expect("error while running Random Push");

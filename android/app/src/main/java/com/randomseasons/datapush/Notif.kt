@@ -12,9 +12,12 @@ object Notif {
     // silent channel: the ping is played by Alert so it can be switched off and also works on TV
     const val CH_INCOMING = "incoming2"
     private const val CH_QUIET = "incoming_quiet"
+    private const val CH_MAPS = "maps"
     const val ID_SERVICE = 1
     private const val ID_INCOMING = 2
     private const val ID_PAIR = 3
+    private const val ID_MAPS = 4
+    private var mapsTag = 0
 
     private fun nm(ctx: Context) = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -36,6 +39,33 @@ object Notif {
                 description = "The app shows its own popup then, so this one stays silent"
             })
     }
+
+    private fun mapsChannel(ctx: Context) = nm(ctx).createNotificationChannel(
+        // normal importance (watch apps may skip silent ones), but no sound, buzz or popup on the phone
+        NotificationChannel(CH_MAPS, "Maps to watch", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Google Maps directions for your watch"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        })
+
+    /** Each direction is a new notification: watches often ignore updates of an old one. */
+    fun maps(ctx: Context, text: String) {
+        mapsChannel(ctx)
+        val old = "maps$mapsTag"
+        mapsTag = 1 - mapsTag
+        val n = Notification.Builder(ctx, CH_MAPS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setSubText("Maps")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(activity(ctx, MapsActivity::class.java, 15))
+            .setAutoCancel(true)
+            .build()
+        try { nm(ctx).cancel(old, ID_MAPS); nm(ctx).notify("maps$mapsTag", ID_MAPS, n) } catch (_: SecurityException) {}
+    }
+
+    fun clearMaps(ctx: Context) { for (i in 0..1) nm(ctx).cancel("maps$i", ID_MAPS) }
 
     private fun activity(ctx: Context, cls: Class<*>, req: Int) = PendingIntent.getActivity(
         ctx, req, Intent(ctx, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),

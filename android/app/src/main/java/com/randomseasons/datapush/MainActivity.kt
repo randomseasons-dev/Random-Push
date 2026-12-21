@@ -55,6 +55,8 @@ class MainActivity : Activity() {
     private lateinit var lastBox: LinearLayout
     private var lastSig = ""
     private var lastInSig = ""
+    private var askedNotif = false
+    private lateinit var notifCard: LinearLayout
     private lateinit var lastInBox: LinearLayout
 
     private val listener: () -> Unit = { refresh() }
@@ -127,7 +129,15 @@ class MainActivity : Activity() {
         target = getPreferences(MODE_PRIVATE).getString("target", "") ?: ""
         buildUi()
         handleIntent(intent)
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    // asked once the screen is up: a request during startup can show a dialog that ignores taps
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || askedNotif) return
+        askedNotif = true
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            handler.postDelayed({ if (!isFinishing) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }, 400)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -168,7 +178,8 @@ class MainActivity : Activity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "History").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 2, 1, "Settings").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 3, 2, "Why was it stopped?").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, 4, 2, "Maps to watch").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, 3, 3, "Why was it stopped?").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return true
     }
 
@@ -177,6 +188,7 @@ class MainActivity : Activity() {
             1 -> startActivity(Intent(this, HistoryActivity::class.java))
             2 -> showSettings()
             3 -> showStopReasons()
+            4 -> startActivity(Intent(this, MapsActivity::class.java))
         }
         return true
     }
@@ -216,6 +228,16 @@ class MainActivity : Activity() {
             }))
         }
         col.addView(keyCard)
+
+        notifCard = card().apply {
+            addView(tv("Notifications are off, so you won't see when something arrives."))
+            addView(button("Turn on notifications") {
+                try { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+                catch (e: Exception) { toast("Not available on this device") }
+            })
+            visibility = View.GONE
+        }
+        col.addView(notifCard)
 
         battCard = card().apply {
             addView(tv("To receive instantly while the screen is off, let Random Push run in the background (battery: Unrestricted). Locking it in recent apps is not enough. On Samsung also add it to \"Never sleeping apps\"; on Xiaomi/Oppo/Vivo turn on Autostart."))
@@ -433,6 +455,8 @@ class MainActivity : Activity() {
         recvBtn.visibility = if (n > 0) View.VISIBLE else View.GONE
         recvBtn.text = "📥 Received $n new — open"
         keyCard.visibility = if (Crypto.norm(Core.key).isEmpty()) View.VISIBLE else View.GONE
+        val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
+        notifCard.visibility = if (nm.areNotificationsEnabled() || Alert.isTv(this)) View.GONE else View.VISIBLE
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val restricted = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isBackgroundRestricted
         battCard.visibility = if (pm.isIgnoringBatteryOptimizations(packageName) && !restricted) View.GONE else View.VISIBLE

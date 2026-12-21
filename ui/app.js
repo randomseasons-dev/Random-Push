@@ -131,6 +131,38 @@ function renderProgress() {
   }
 }
 
+// ---------- item icons: pictures show a small thumbnail ----------
+const PIC = /[.](jpe?g|jfif|png|webp|gif|bmp)$/i;
+const thumbs = new Map(); // item id -> data URL, or '' when there is none (file gone, unreadable)
+let thumbQueue = Promise.resolve();
+function iconHtml(h) {
+  const icon = h.kind === 'text' ? '📝' : '📄';
+  if (h.kind !== 'file' || !h.path || !PIC.test(h.path)) return `<span class="pic">${icon}</span>`;
+  const t = thumbs.get(h.id);
+  if (t) return `<span class="pic"><img src="${t}" alt="" /></span>`;
+  return `<span class="pic"${t === undefined ? ` data-thumb="${esc(h.id)}"` : ''}>${icon}</span>`;
+}
+// only pictures that are really on screen are loaded, one at a time
+const thumbSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    thumbSeen.unobserve(e.target);
+    const id = e.target.dataset.thumb;
+    thumbQueue = thumbQueue.then(async () => {
+      if (!thumbs.has(id)) thumbs.set(id, await invoke('thumb', { id }).catch(() => '') || '');
+      const url = thumbs.get(id);
+      document.querySelectorAll('[data-thumb]').forEach((el) => {
+        if (el.dataset.thumb !== id) return;
+        el.removeAttribute('data-thumb');
+        if (url) el.innerHTML = `<img src="${url}" alt="" />`;
+      });
+    });
+  }
+});
+function loadThumbs(box) {
+  box.querySelectorAll('[data-thumb]').forEach((el) => thumbSeen.observe(el));
+}
+
 // ---------- last push (latest sent batch, refreshed after every push) ----------
 function renderLast() {
   const first = S.history.find((h) => h.dir === 'out');
@@ -142,14 +174,15 @@ function renderLast() {
   $('lastList').innerHTML = items.map((h) => {
     let acts = '';
     if (h.kind === 'text') acts = `<button class="small" data-copy="${esc(h.id)}">Copy</button>`;
-    else if (h.path) acts = `<button class="small" data-open="${esc(h.id)}">Open</button><button class="small" data-reveal="${esc(h.id)}">Show in folder</button>`;
+    else if (h.path) acts = `<button class="small" data-copyfile="${esc(h.id)}">Copy</button><button class="small" data-open="${esc(h.id)}">Open</button><button class="small" data-reveal="${esc(h.id)}">Show in folder</button>`;
     const via = h.ok ? (h.via === 'LAN' ? 'local network' : 'internet relay') : '';
     return `<div class="li"><span class="st ${h.ok ? 'ok' : 'bad'}">${h.ok ? '✓' : '✗'}</span>
-      <span>${h.kind === 'text' ? '📝' : '📄'}</span>
+      ${iconHtml(h)}
       <span class="nm" title="${esc(h.kind === 'text' ? h.text : h.name)}">${esc(h.name)}</span>
       <span class="meta">${h.kind === 'file' ? fmtSize(h.size) + ' · ' : ''}${via}</span>
       ${h.ok ? '' : `<span class="err" title="${esc(h.error)}">failed</span>`}${acts}</div>`;
   }).join('');
+  loadThumbs($('lastList'));
 }
 $('lastAll').onclick = (e) => { e.preventDefault(); openHistory('out'); };
 
@@ -248,21 +281,23 @@ function renderHistory() {
     const via = h.via ? ' · ' + (h.via === 'LAN' ? 'local network' : 'internet relay') : '';
     let acts = '';
     if (h.kind === 'text') acts = `<button class="small" data-copy="${esc(h.id)}">Copy</button>`;
-    else if (h.ok && h.path) acts = (h.dir === 'in' ? `<button class="small" data-open="${esc(h.id)}">Open</button>` : '')
+    else if (h.ok && h.path) acts = `<button class="small" data-copyfile="${esc(h.id)}">Copy</button>` + (h.dir === 'in' ? `<button class="small" data-open="${esc(h.id)}">Open</button>` : '')
       + `<button class="small" data-reveal="${esc(h.id)}">Show in folder</button>`;
     acts += `<button class="small ghost" data-del="${esc(h.id)}" title="Remove from list">✕</button>`;
     return `<div class="hi ${h.dir === 'in' && !h.seen ? 'new' : ''}">
-      <div class="top"><span>${h.kind === 'text' ? '📝' : '📄'}</span><span class="nm" title="${esc(h.name)}">${esc(h.kind === 'text' ? 'Text' : h.name)}</span><div class="acts">${acts}</div></div>
+      ${iconHtml(h)}<div class="two"><div class="top"><span class="nm" title="${esc(h.name)}">${esc(h.kind === 'text' ? 'Text' : h.name)}</span><div class="acts">${acts}</div></div>
       <div class="meta">${esc(who)} · ${when}${h.kind === 'file' ? ' · ' + fmtSize(h.size) : ''}${via}</div>
       ${h.kind === 'text' ? `<div class="txt">${esc(h.text)}</div>` : ''}
-      ${!h.ok ? `<div class="err">Failed: ${esc(h.error)}</div>` : ''}</div>`;
+      ${!h.ok ? `<div class="err">Failed: ${esc(h.error)}</div>` : ''}</div></div>`;
   }).join('');
+  loadThumbs($('histList'));
 }
 async function itemAction(e) {
   const b = e.target.closest('button');
   if (!b) return;
   try {
     if (b.dataset.copy) { await invoke('copy_text', { text: S.history.find((h) => h.id === b.dataset.copy).text }); toast('Copied'); }
+    if (b.dataset.copyfile) { await invoke('copy_item', { id: b.dataset.copyfile }); toast('Copied'); }
     if (b.dataset.open) await invoke('open_item', { id: b.dataset.open });
     if (b.dataset.reveal) await invoke('reveal_item', { id: b.dataset.reveal });
     if (b.dataset.del) await invoke('delete_item', { id: b.dataset.del });

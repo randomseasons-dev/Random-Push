@@ -17,6 +17,7 @@ class PushService : Service() {
         else startForeground(Notif.ID_SERVICE, n)
         Core.init(this)
         Watchdog.schedule(this)
+        MapsWatch.bind(this)
     }
 
     // swiped away from recents: come back a few seconds later
