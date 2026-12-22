@@ -26,6 +26,7 @@ class MapsWatch : NotificationListenerService() {
     private var iconHash = 0
     private var tripSaved = 0L
     private var iconWord = ""
+    private var iconJunction = false
     private val ended = Runnable { navKey = ""; tripSaved = 0; plan.reset(); setTrip(this, 0); Notif.clearMaps(this) }
 
     override fun onListenerConnected() {
@@ -78,7 +79,10 @@ class MapsWatch : NotificationListenerService() {
         val pixels = IntArray(SIZE * SIZE)
         arrow?.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
         val hash = pixels.contentHashCode()
-        if (hash != iconHash) { iconHash = hash; iconWord = if (arrow == null) "" else TurnArrow.read(pixels, SIZE, SIZE) }
+        if (hash != iconHash) { iconHash = hash; 
+            iconWord = if (arrow == null) "" else TurnArrow.read(pixels, SIZE, SIZE)
+            iconJunction = arrow != null && TurnArrow.hasSideRoad(pixels, SIZE, SIZE)
+        }
         lastSeen = "Title: $title\nText: $text\nLong text: $big\nTop line: $sub\nArrow: " +
             (if (arrow == null) "no picture" else iconWord.ifEmpty { "not recognised" }) +
             "\nFields: " + x.keySet().sorted().joinToString { it.removePrefix("android.") }
@@ -89,10 +93,10 @@ class MapsWatch : NotificationListenerService() {
         // street: the title without the distance (some versions put it there) or the text
         val rest = title.replace(dist, "").trim(' ', '-', '–', '·', ':', ',')
         val street = text.ifEmpty { rest }
-        // going straight is only worth a message when Maps says it is at an intersection
+        // going straight is only worth a message at an intersection: Maps says so, or draws the other road faded
         val junction = listOf(rest, text, big).firstOrNull { TurnPlan.straightAtJunction(it) }
         val said = junction ?: listOf(rest, text, big).firstOrNull { TurnPlan.saysWay(it) }
-        val straight = said == null && (iconWord == TurnArrow.STRAIGHT || iconWord.isEmpty() && TurnPlan.saysStraight("$rest $text"))
+        val straight = said == null && (iconWord == TurnArrow.STRAIGHT && !iconJunction || iconWord.isEmpty() && TurnPlan.saysStraight("$rest $text"))
         val left = sequenceOf(sub, s(Notification.EXTRA_INFO_TEXT), s(Notification.EXTRA_SUMMARY_TEXT))
             .map { TurnPlan.distance(it) }.firstOrNull { it.isNotEmpty() } ?: ""
         val way = said ?: iconWord.ifEmpty { "turn, check phone" }
@@ -100,7 +104,7 @@ class MapsWatch : NotificationListenerService() {
 
         val now = System.currentTimeMillis()
         if (now - tripSaved > 60_000) { tripSaved = now; setTrip(this, now) }
-        if (!plan.due("$way|$street", m, SystemClock.elapsedRealtime())) return
+        if (!plan.due(said?.replace(dist, "") ?: iconWord, street, m, SystemClock.elapsedRealtime())) return
         if (straight || TurnPlan.hasCompass("$title $text $message")) return
         if (said == null && iconWord.isEmpty() && arrow != null) keepUnknown(arrow, hash)
         send(this, message)

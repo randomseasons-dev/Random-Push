@@ -63,6 +63,23 @@ final class TurnArrow {
         return best.word;
     }
 
+    /** Maps draws the roads you don't take in a faded colour: the arrow stands for a junction. */
+    static boolean hasSideRoad(int[] argb, int w, int h) {
+        double[] v = strength(argb, w, h);
+        double max = 0;
+        for (double x : v) max = Math.max(max, x);
+        if (max < 40) return false;
+        // the soft edge of a line is one pixel thin, so only pixels surrounded by faded ones count
+        int n = 0;
+        for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) {
+            int i = y * w + x;
+            boolean in = true;
+            for (int j : new int[]{i, i - 1, i + 1, i - w, i + w}) in &= v[j] > 0.2 * max && v[j] < 0.7 * max;
+            if (in) n++;
+        }
+        return n > w * h / 300;
+    }
+
     /** How much each pixel belongs to the drawing: opacity, or difference from the background when there is no transparency. */
     private static double[] strength(int[] p, int w, int h) {
         int clear = 0;
@@ -190,6 +207,8 @@ final class TurnArrow {
             add(l, "sharp", 1, solid == 1, new double[]{7, 21, 7, 6 + k / 2, 15, 14 + k / 2});
             add(l, "uturn", 1, solid == 1, new double[]{6, 21, 6, 9, 7.5, 5.5, 11, 4, 14.5, 5.5, 16, 9, 16, 13 + k / 2});
             add(l, "straight", 0, solid == 1, new double[]{12, 21 - k, 12, 4});
+            // the road bends a little at a junction, but the way is straight on
+            add(l, "straight", 0, solid == 1, new double[]{17.5, 21 - k / 2, 16.5, 16, 13.2, 12.4, 12, 10, 12, 3});
         }
         return templates = l;
     }
@@ -202,7 +221,7 @@ final class TurnArrow {
         dx /= q; dy /= q;
         tx += dx * 0.6; ty += dy * 0.6;
         // head: two strokes going back from the tip at 45 degrees
-        double a = 4.2;
+        double a = kind.equals("straight") && line.length > 4 ? 5.2 : 4.2;
         double lx = tx + a * (-dx - dy), ly = ty + a * (-dy + dx), rx = tx + a * (-dx + dy), ry = ty + a * (-dy - dx);
         if (!solid) { seg.add(new double[]{tx, ty, lx, ly}); seg.add(new double[]{tx, ty, rx, ry}); }
         else for (double f = 0; f <= 1; f += 0.1) seg.add(new double[]{tx, ty, lx + (rx - lx) * f, ly + (ry - ly) * f});
@@ -216,7 +235,7 @@ final class TurnArrow {
         double aspect = (b[2] - b[0] + 1.0) / (b[3] - b[1] + 1.0);
         boolean[] m = fit(big, s, b);
         out.add(new Tpl(word(kind, side), side, aspect, m));
-        if (side == 0) return;
+        if (side == 0 && line.length == 4) return;
         boolean[] f = new boolean[N * N];
         for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) f[y * N + x] = m[y * N + N - 1 - x];
         out.add(new Tpl(word(kind, -side), -side, aspect, f));

@@ -16,7 +16,8 @@ final class TurnPlan {
     private static final Pattern WORDS = Pattern.compile(
         "\\b(turn|keep|bear|slight|sharp|merge|exit)\\b.{0,24}\\b(left|right)\\b|u-turn|roundabout|(?<!\\p{L})(rẽ|quẹo|chếch|ngoặt)\\s.{0,16}(trái|phải)|quay đầu|vòng xuyến|bùng binh", FLAGS);
 
-    private static final class Turn { String key; int said, last; boolean done; long seen; }
+    private static final class Turn { String way, street; int said, last; boolean done; long seen;
+        boolean is(String w, String s) { return way.equals(w) && street.equals(s); } }
     // whole English words only: Vietnamese street names (Nam, Đông...) must stay
     private static final Pattern COMPASS = Pattern.compile("\\b(north|south|east|west)(east|west)?(bound|wards?)?\\b", FLAGS);
     private static final Pattern STRAIGHT = Pattern.compile("\\bstraight\\b|đi thẳng", FLAGS);
@@ -25,26 +26,42 @@ final class TurnPlan {
     private Turn cur, prev;
     private boolean started;
 
-    /** True when a message is due. [key] identifies the turn (street + direction). */
-    boolean due(String key, int m, long now) {
-        boolean same = cur != null && cur.key.equals(key) && m <= cur.last + 250;
-        if (!same && prev != null && prev.key.equals(key) && m <= prev.last + 250 && now - prev.seen < 60_000) {
+    /**
+     * True when a message is due. [way] is "" when the direction is not known.
+     * Maps may change the street text or the arrow while the same turn comes closer, so a change of
+     * text alone is not a new turn: the distance has to go up again too, as it does behind a turn.
+     */
+    boolean due(String way, String street, int m, long now) {
+        street = DIST.matcher(street).replaceAll("").trim();
+        boolean same = cur != null && !isNext(way, street, m);
+        if (cur != null && !cur.is(way, street) && prev != null && prev.is(way, street) && m <= prev.last + 250 && now - prev.seen < 60_000) {
             Turn t = prev; prev = cur; cur = t; // position jumped between two turns: already announced
             same = true;
         }
         if (!same) {
             prev = cur;
             cur = new Turn();
-            cur.key = key; cur.said = m; cur.last = m; cur.seen = now; cur.done = m <= NEAR;
+            cur.said = m; cur.last = m; cur.seen = now; cur.done = m <= NEAR;
+            cur.way = way; cur.street = street;
             boolean first = !started;
             started = true;
             return !first;
         }
-        cur.last = m; cur.seen = now;
+        cur.last = m; cur.seen = now; cur.way = way; cur.street = street;
         if (cur.done) return false;
         if (m <= LAST) { cur.done = true; cur.said = m; return true; }
         if (m >= STEP && cur.said - m >= STEP) { cur.said = m; return true; }
         return false;
+    }
+
+    private boolean isNext(String way, String street, int m) {
+        int last = cur.last;
+        if (m > last + 250) return true;
+        if (cur.is(way, street)) return false;
+        if (m > last + 30 || last <= 60 && m > last) return true;
+        // left became right: turns close together, the next one can be as near as this one was
+        boolean otherWay = !way.isEmpty() && !cur.way.isEmpty() && !way.equals(cur.way);
+        return otherWay && (m > last || last <= 60);
     }
 
     void reset() { cur = null; prev = null; started = false; }
